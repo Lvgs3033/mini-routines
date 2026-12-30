@@ -121,10 +121,6 @@ Per case (tokens in/out, cost, seconds):
   the feature), precision (a false positive costs one planner call), p95 latency, cost per 1,000.
 - Development default: `ollama:qwen3`, free and local.
 
-## Providers
-The starter suggests Claude for final evals and no other providers. This version deliberately uses Ollama
-and Gemini only, with no Anthropic key. The assignment's README is left as it was.
-
 ## Local model
 On a Windows PC, `qwen3` first timed out, then failed validation 3 times. The default is now
 `qwen2.5:7b` with thinking off and JSON output, and harmless slips are repaired (`src/graphs/repair.ts`).

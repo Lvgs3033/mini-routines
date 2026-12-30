@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Routines</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 44rem; margin: auto; padding: 1rem; }
+  textarea, input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  button { padding: .4rem 1rem; margin: .3rem .3rem 0 0; font: inherit; cursor: pointer; }
+  .card { border: 1px solid #8886; border-radius: 8px; padding: .8rem; margin: .8rem 0; overflow-wrap: anywhere; }
+</style>
+<h1>Mini Routines</h1>
+<textarea id="req" rows="2">every day at 8am create ClickUp tasks from my urgent emails</textarea>
+<input id="tz" aria-label="Timezone">
+<button id="go">Plan</button>
+<div id="out"></div>
+<h2>Routines</h2>
+<div id="list"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+$("tz").value = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// textContent only: model output is never treated as HTML.
+const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text ?? ""; parent.append(e); return e; };
+const post = async (url, body = {}) =>
+  (await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+
+async function busy(button, work) {
+  const label = button.textContent;
+  button.disabled = true; button.textContent = "Working… (local models are slow)";
+  try { await work(); } catch { alert("The server is not responding."); }
+  button.disabled = false; button.textContent = label;
+}
+const action = (text, parent, work) => { const b = el("button", text, parent); b.onclick = () => busy(b, work); };
+
+function show(r) {
+  const out = $("out"); out.textContent = "";
+  const card = el("div", "", out); card.className = "card";
+  if (r.questions) {
+    const inputs = r.questions.map((q) => {
+      el("p", q.question + (q.options ? " (" + q.options.map((o) => o.name).join(" / ") + ")" : ""), card);
+      return el("input", "", card);
+    });
+    action("Answer", card, async () => show(await post("/api/answer", { threadId: r.threadId, answers: inputs.map((i) => i.value) })));
+  } else if (r.plan) {
+    el("h3", r.plan.name, card);
+    el("p", "When: " + JSON.stringify(r.plan.trigger.schedule ?? r.plan.trigger.source), card);
+    for (const s of r.plan.steps) el("p", `${s.tool}${s.needsApproval ? " [needs approval]" : ""}: ${s.description} ${JSON.stringify(s.args)}`, card);
+    for (const a of r.plan.assumptions ?? []) el("p", "Assumed: " + a, card);
+    action("Save routine", card, async () => { card.textContent = (await post("/api/save", { threadId: r.threadId })).message; await refresh(); });
+  } else el("p", r.message, card);
+}
+
+async function refresh() {
+  const routines = await post("/api/routines"), list = $("list");
+  list.textContent = "";
+  for (const r of routines) {
+    const card = el("div", "", list); card.className = "card";
+    el("strong", r.name, card); el("br", "", card);
+    action("Run now", card, async () => { await post("/api/run", { routineId: r.id }); await refresh(); });
+    for (const run of r.runs) {
+      el("p", `${run.status} — ${new Date(run.started_at).toLocaleString()} ${run.output ?? ""}`, card);
+      if (!run.step) continue;
+      el("p", `Waiting: ${run.step.tool} ${JSON.stringify(run.step.args)}`, card);
+      for (const [text, approved] of [["Approve", true], ["Reject", false]])
+        action(text, card, async () => { await post("/api/decide", { runId: run.id, approved }); await refresh(); });
+    }
+  }
+}
+$("go").onclick = () => busy($("go"), async () => show(await post("/api/plan", { request: $("req").value, tz: $("tz").value })));
+refresh();
+</script>
